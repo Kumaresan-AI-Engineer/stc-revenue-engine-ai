@@ -55,14 +55,15 @@ def test_section_writer_output_is_plain_text_and_never_money() -> None:
             ]
         }
     )
-    written, dropped = section_writer.check(output, ["a", "b"])
+    # The facts hold the figures 0-7, so only the money paragraph is dropped.
+    written, dropped = section_writer.check(output, ["a", "b"], "parts 0 1 2 3 4 5 6 7")
     assert written == {"a": ["Bold & tagged"], "b": [f"Part {n}." for n in range(5)]}
     assert dropped == ["a: 'Fee: EUR 300 per day.' contains a money amount."]
 
 
 def test_a_long_paragraph_without_a_sentence_end_is_cut_at_a_word() -> None:
     output = SectionWriterOutput.model_validate({"sections": [{"key": "a", "paragraphs": ["word " * 400]}]})
-    paragraph = section_writer.check(output, ["a"])[0]["a"][0]
+    paragraph = section_writer.check(output, ["a"], "")[0]["a"][0]
     assert len(paragraph) <= section_writer.PARAGRAPH_MAX and paragraph.endswith("word…")
 
 

@@ -465,8 +465,14 @@ class ExperienceFact(BaseModel):
     outcome: str = Field("", max_length=1000)
 
 
+class ModuleEffortFact(BaseModel):
+    label: str = Field(max_length=300)
+    person_days: int = Field(ge=0, le=100_000)
+
+
 class ProposalFacts(BaseModel):
-    """Everything the writer may say. A fact left empty is written as "[to be completed]"."""
+    """Everything the writer may say. A fact left empty is written as "[to be completed]". The effort, team
+    and timeline figures are the proposal's own tables: the writer quotes them, never works out its own."""
 
     client: str = Field("", max_length=200)
     title: str = Field("", max_length=300)
@@ -481,6 +487,8 @@ class ProposalFacts(BaseModel):
     modules: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=100)
     timeline_weeks: int | None = Field(None, ge=0, le=520)
     team_size: int | None = Field(None, ge=0, le=1000)
+    total_person_days: int | None = Field(None, ge=0, le=1_000_000)
+    effort_by_module: list[ModuleEffortFact] = Field(default_factory=list, max_length=100)
     assumptions: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=100)
     clarifications: list[ClarificationFact] = Field(default_factory=list, max_length=100)
     experience: list[ExperienceFact] = Field(default_factory=list, max_length=20)

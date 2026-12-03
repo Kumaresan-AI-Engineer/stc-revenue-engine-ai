@@ -8,6 +8,7 @@ Pricing questions never reach this agent (see services/drafting.py).
 """
 
 import json
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -19,7 +20,7 @@ from revenue_engine_ai.llm.ports import LLM, AgentCall, Completion, Tool
 from revenue_engine_ai.rules.text import contains_quote, mentions_amount
 from revenue_engine_ai.store.ports import Hit, StoredPassage
 
-PROMPT_VERSION = "drafting-v2"
+PROMPT_VERSION = "drafting-v3"
 MAX_TOOL_CALLS = 5
 SEARCH_RESULTS = 5
 
@@ -35,7 +36,13 @@ How to work:
 3. Put every factual statement of the answer in `claims`, each with the passage_id it comes from and
    a quote copied exactly from that passage.
 4. Never write prices, rates, fees or any other amounts; a person writes those.
-5. If the passages do not answer the question, set enough_material to false and leave answer empty.
+5. If the passages do not answer the question, set enough_material to false and leave answer empty. A
+   passage about a different kind of work than this RFP asks for (software delivery for a training or
+   insurance tender, say) does not answer it.
+6. Write the finished answer the client reads: no placeholders in square brackets ("[Company PAN]"), no
+   notes or instructions to the bid team ("use this only if...", "if exempted, provide..."), and never say a
+   document is attached or enclosed: the team attaches documents itself. State each fact once; never
+   contradict yourself.
 
 Write clear, confident business English in the first person plural ("we"), 80 to 200 words."""
 
@@ -143,6 +150,35 @@ async def draft(
     return await llm.with_tools(call, library.tools(), MAX_TOOL_CALLS)
 
 
+# A placeholder left for someone to fill in: "[Company PAN]", "[TPA Name]", "[insert date]".
+_PLACEHOLDER = re.compile(r"\[[^\]\n]{2,60}\]")
+# A note to the bid team instead of an answer to the client.
+_TEAM_NOTE = re.compile(
+    r"\b(?:use this only if|only if the bidder|"
+    r"if (?:exempted|applicable|not applicable)\b[^.]*\b(?:provide|state|"
+    r"attach|insert|mention)|state that explicitly|to be (?:filled|inserted|confirmed) by)\b",
+    re.IGNORECASE,
+)
+# A claim that a document goes with the answer: only the team attaches documents.
+_ATTACHED = re.compile(
+    r"\b(?:is|are|has been|have been) (?:attached|enclosed)\b|\battached (?:herewith|for)\b", re.IGNORECASE
+)
+
+
+def unfinished(answer: str) -> list[str]:
+    """What keeps an answer from going to the client as written: placeholders, notes to the bid team, and
+    documents said to be attached."""
+    problems = []
+    if found := _PLACEHOLDER.findall(answer):
+        listed = ", ".join(found[:3])
+        problems.append(f"The answer has placeholders ({listed}); write only what the sources say.")
+    if _TEAM_NOTE.search(answer):
+        problems.append("The answer has a note to the bid team; write only the answer the client reads.")
+    if _ATTACHED.search(answer):
+        problems.append("The answer says a document is attached; never say so, the team attaches documents.")
+    return problems
+
+
 def check(output: DraftOutput, retrieved: dict[str, StoredPassage]) -> tuple[list[Claim], list[str]]:
     """Grounded claims, and the problems found (empty when the draft can go to review)."""
     problems: list[str] = []
@@ -155,6 +191,7 @@ def check(output: DraftOutput, retrieved: dict[str, StoredPassage]) -> tuple[lis
             problems.append(f"The quote for '{claim.statement}' is not in passage {claim.passage_id}.")
         else:
             claims.append(claim)
+    problems += unfinished(output.answer)
     if mentions_amount(output.answer):
         problems.append("The answer contains an amount; remove every price, rate or fee.")
     if output.enough_material and output.answer.strip() and not claims:

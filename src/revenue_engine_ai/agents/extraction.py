@@ -15,7 +15,7 @@ from revenue_engine_ai.documents.parsing import Page, render_pages
 from revenue_engine_ai.llm.ports import LLM, AgentCall, Completion
 from revenue_engine_ai.rules.text import contains_quote, dedupe_key
 
-PROMPT_VERSION = "extraction-v2"
+PROMPT_VERSION = "extraction-v3"
 
 INSTRUCTIONS = """You read part of a Request for Proposal (RFP) and fill in a form for our bid team.
 
@@ -26,13 +26,20 @@ Rules:
 - features: catalogue capabilities the client asks for. Use only keys from the catalogue below and
   pick one only when the document clearly asks for that capability. `confidence` (0 to 1): how plainly
   the quote asks for exactly that capability (1 = named outright, 0.5 = implied).
-- custom_requirements: capabilities the client asks for that no catalogue entry covers, each with a
-  short plain-words label.
+- custom_requirements: what the client asks the bidder to provide that no catalogue entry covers, each
+  with a short plain-words label: software capabilities, but also services, hosting, training
+  programmes, insurance policies, support or deliverables. Together with features they must cover
+  everything the RFP asks for: every service, policy, programme or deliverable it names, not only the
+  first one. Keep the RFP's hard figures in the label: quantities, specifications, service levels,
+  recovery targets, durations and places (e.g. "Two RHEL servers, 16 vCPU and 128 GB each", "At least 10
+  sessions in 10 cities for 500 participants", "Group Mediclaim, 10 lakh family floater").
 - questions: questions or response items the RFP asks the bidder to answer, in the RFP's own words.
 - required_documents: documents or certificates the bidder must attach.
 - unclear_points: what a bid team cannot estimate without asking the client (missing volumes,
-  vague scope, conflicting dates). Write `question` as a short, polite question to the client.
-- facts: only facts the document states: client, due_date (YYYY-MM-DD), start_date, budget.
+  vague scope, conflicting dates or figures). Never list what the document states. Write `question` as a
+  short, polite question to the client.
+- facts: only facts the document states: client, due_date (the bid submission deadline, YYYY-MM-DD),
+  start_date, budget.
 - summary: two or three plain sentences on what the client wants.
 Return an empty list for anything this part does not contain.
 

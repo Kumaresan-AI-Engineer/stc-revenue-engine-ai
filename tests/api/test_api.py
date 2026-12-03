@@ -119,7 +119,7 @@ async def test_analyse_returns_grounded_requirements_and_caches(env: Env) -> Non
     assert (body["due_date"], body["start_date"], body["budget_hint"]) == ("2026-12-01", None, None)
     assert body["rejected"] == [] and body["ocr"] is False and body["pages"] == 1
     assert (
-        body["meta"]["cached"] is False and body["meta"]["prompt_versions"]["extraction"] == "extraction-v2"
+        body["meta"]["cached"] is False and body["meta"]["prompt_versions"]["extraction"] == "extraction-v3"
     )
     # The catalogue is in the instructions, so the long fixed prefix is cacheable.
     first = next(c for c in env.llm.calls if c.agent == "extraction")

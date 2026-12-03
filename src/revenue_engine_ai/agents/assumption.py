@@ -13,7 +13,7 @@ from revenue_engine_ai.core.config import ReasoningEffort
 from revenue_engine_ai.llm.ports import LLM, AgentCall, Completion
 from revenue_engine_ai.rules.text import mentions_money
 
-PROMPT_VERSION = "assumption-v1"
+PROMPT_VERSION = "assumption-v2"
 ASSUMPTION_MAX = 400
 RISK_MAX = 300
 GENERIC_ASSUMPTION = (
@@ -27,7 +27,9 @@ its clarification questions.
 For every question, return its `id` and:
 - `assumption`: the safe, conservative basis for the estimate, stated as a fact we will proceed on
   ("The solution supports up to 500 concurrent users."), never as a question. Prefer the most common,
-  lowest-risk option for the engagement model and the RFP. At most {ASSUMPTION_MAX} characters.
+  lowest-risk option for the engagement model and the RFP. When the RFP states the point (a figure, a
+  place, a date, a service level such as a recovery target), the assumption is what the RFP states, never a
+  weaker or "to be agreed" version of it. At most {ASSUMPTION_MAX} characters.
 - `risk`: what changes in scope, effort or timeline if the assumption is wrong. At most {RISK_MAX} characters.
 Exactly one per question id. Never write prices, rates, fees or amounts.
 

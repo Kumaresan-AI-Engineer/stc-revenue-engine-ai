@@ -94,6 +94,28 @@ def test_draft_check_flags_unread_passages_wrong_quotes_and_amounts() -> None:
     assert len(problems) == 4  # unread passage, missing quote, amount, no grounded claim
 
 
+def test_draft_check_flags_placeholders_notes_to_the_team_and_attachment_claims() -> None:
+    out = DraftOutput(
+        answer=(
+            "We hold ISO 27001. Our PAN is [Company PAN]. "
+            "Use this only if the bidder meets the 10-year rule. "
+            "If exempted, provide the actual exemption certificate number. The certificate is attached for "
+            "verification."
+        ),
+        claims=[Claim(statement="ISO 27001", passage_id="p1", quote="ISO 27001 certified")],
+        enough_material=True,
+    )
+    _, problems = drafting.check(out, RETRIEVED)
+    assert len(problems) == 3
+    assert "[Company PAN]" in problems[0] and "note to the bid team" in problems[1]
+    assert "attached" in problems[2]
+
+
+def test_a_finished_answer_is_not_flagged_as_unfinished() -> None:
+    answer = "We are not claiming exemption from income tax. Our certificates are listed in the annexure."
+    assert drafting.unfinished(answer) == []
+
+
 def _clarify_input() -> ClarificationInput:
     return ClarificationInput(
         requirements=[

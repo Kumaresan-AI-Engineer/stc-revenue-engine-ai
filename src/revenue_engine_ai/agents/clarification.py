@@ -13,7 +13,7 @@ from revenue_engine_ai.core.config import ReasoningEffort
 from revenue_engine_ai.llm.ports import LLM, AgentCall, Completion
 from revenue_engine_ai.rules.text import mentions_amount, near_duplicate
 
-PROMPT_VERSION = "clarification-v2"
+PROMPT_VERSION = "clarification-v3"
 MAX_QUESTIONS = 12
 
 Category = Literal["Scope", "Technical", "Commercial", "Timeline"]
@@ -32,6 +32,10 @@ at all when nothing worth asking is left:
 - `why`: one sentence on what the answer changes in our estimate.
 - `sample_answer`: a realistic example of what the client might reply.
 - `assumption`: the safe, conservative basis we estimate on if the client does not reply.
+- Never ask what the RFP already states (a requirement's own figures, the place, the dates): ask only
+  about what it leaves open or contradicts.
+- Fit the kind of work the RFP asks for. For hosting, services, training or insurance, do not ask
+  software-build questions (users and licences, data migration, an MVP); ask what drives that work.
 - Never write prices, rates or amounts. Do not repeat or rephrase a question already on the list, and
   do not ask about something an existing assumption already settles."""
 
