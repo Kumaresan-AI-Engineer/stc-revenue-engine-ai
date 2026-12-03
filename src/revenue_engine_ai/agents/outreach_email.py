@@ -10,7 +10,7 @@ from revenue_engine_ai.core.config import ReasoningEffort
 from revenue_engine_ai.llm.ports import LLM, AgentCall, Completion
 from revenue_engine_ai.rules.text import mentions_money
 
-PROMPT_VERSION = "outreach-email-v4"
+PROMPT_VERSION = "outreach-email-v5"
 MAX_PARAGRAPHS = 5
 MAX_PARAGRAPH_CHARS = 700
 MAX_REFERENCES = 2
@@ -84,13 +84,20 @@ def _plain(text: str) -> str:
 def _input(req: OutreachEmailDraftRequest, notes: list[str]) -> str:
     lines = [
         "Requested email brief (JSON):",
-        req.model_dump_json(indent=1),
+        # `regenerate` is about this service's cache, not the email: the writer is told in words below.
+        req.model_dump_json(indent=1, exclude={"regenerate"}),
         "",
         (
             f"Word budget: aim for about {_LENGTH_TARGET[req.length]} words and never exceed "
             f"{_LENGTH_MAX[req.length]} words for the body. The signature is added separately."
         ),
     ]
+    if req.regenerate:
+        lines += [
+            "",
+            "This is a new version of an email the sender has already seen and wants replaced: use different "
+            "wording, a different opening and a different structure, with the same facts and rules.",
+        ]
     if notes:
         lines += ["", "Fix these issues in the next draft:"] + [f"- {note}" for note in notes]
     return "\n".join(lines)
@@ -101,9 +108,17 @@ async def ask(
     req: OutreachEmailDraftRequest,
     notes: list[str],
     effort: ReasoningEffort | None,
+    temperature: float | None = None,
 ) -> Completion[OutreachEmailOutput]:
     return await llm.structured(
-        AgentCall("outreach_email", INSTRUCTIONS, _input(req, notes), OutreachEmailOutput, effort)
+        AgentCall(
+            "outreach_email",
+            INSTRUCTIONS,
+            _input(req, notes),
+            OutreachEmailOutput,
+            effort,
+            temperature=temperature,
+        )
     )
 
 

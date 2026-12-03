@@ -252,3 +252,12 @@ async def test_when_the_retry_without_the_effort_also_fails_that_is_the_error() 
         await llm.structured(CALL)
 
     assert len(stub.requests) == 2
+
+
+async def test_a_call_can_ask_for_its_own_temperature_except_on_a_reasoning_model() -> None:
+    llm, stub = _llm([_reply('{"text": "a"}'), _reply('{"text": "b"}')], temperature=0.2)
+    llm.model = "gpt-4.1"
+    await llm.structured(AgentCall("drafting", "Be precise.", "Q?", Answer, None, temperature=0.9))
+    llm.model = "gpt-5.5-2026-04-23"
+    await llm.structured(AgentCall("drafting", "Be precise.", "Q?", Answer, None, temperature=0.9))
+    assert [r["temperature"] for r in stub.requests] == [0.9, 0.2]

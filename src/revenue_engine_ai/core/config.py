@@ -4,7 +4,7 @@ thresholds that shape the output are versioned in code so a change is reviewed a
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ReasoningEffort = Literal["minimal", "low", "medium", "high"]
@@ -17,7 +17,9 @@ EMBEDDING_MODEL_DIMENSIONS = {"BAAI/bge-small-en-v1.5": 384, "sentence-transform
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="RE_AI_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="RE_AI_", env_file=".env", extra="ignore", populate_by_name=True
+    )
 
     env: Literal["local", "test", "staging", "production"] = "local"
     database_url: str = "postgresql+asyncpg://revenue_ai:revenue_ai@localhost:5433/revenue_ai"
@@ -68,8 +70,13 @@ class Settings(BaseSettings):
     case_study_writer_effort: ReasoningEffort | None = "medium"
     # Ask AI answers a question about the workspace while the person waits: kept fast.
     workspace_assistant_effort: ReasoningEffort | None = "low"
+    # Company research for outreach: a short, fact-finding task over a few web pages.
+    research_effort: ReasoningEffort | None = "low"
     # Only sent when set, and only accepted by non-reasoning models (e.g. gpt-4.1).
     temperature: float | None = Field(default=None, ge=0, le=2)
+    # Used instead of `temperature` when a person asks for a new draft of the same email (Regenerate), so it
+    # reads differently. Same limit: reasoning models ignore it and are varied through the prompt instead.
+    regenerate_temperature: float = Field(default=0.9, ge=0, le=2)
     request_timeout_s: float = 120.0
     # The provider check (POST /v1/provider/probe) gives up on a model that has not finished by then.
     provider_probe_timeout_s: float = Field(default=180.0, ge=5, le=900)
@@ -87,6 +94,27 @@ class Settings(BaseSettings):
     file_url_prefixes: list[str] = ["http://localhost:9000/", "http://127.0.0.1:9000/"]
     # Jobs run in this process, at most this many at once; the rest wait their turn.
     max_parallel_jobs: int = Field(default=4, ge=1, le=32)
+
+    # Company research (outreach): web search and page reading go through hosted APIs, not this process.
+    # Tavily is required for research; Firecrawl is an optional fallback for a page Tavily cannot read.
+    # The standard vendor names work without the RE_AI_ prefix.
+    tavily_api_key: SecretStr = Field(
+        default=SecretStr(""), validation_alias=AliasChoices("RE_AI_TAVILY_API_KEY", "TAVILY_API_KEY")
+    )
+    firecrawl_api_key: SecretStr = Field(
+        default=SecretStr(""), validation_alias=AliasChoices("RE_AI_FIRECRAWL_API_KEY", "FIRECRAWL_API_KEY")
+    )
+    tavily_base_url: str = "https://api.tavily.com"
+    firecrawl_base_url: str = "https://api.firecrawl.dev/v2"
+    # Caps for one research run, so a company can never cost more than this.
+    research_max_searches: int = Field(default=3, ge=1, le=10)
+    research_max_fetches: int = Field(default=4, ge=0, le=10)
+    research_max_page_chars: int = Field(default=8000, ge=500, le=50000)
+    # A page shorter than this counts as unread (empty, blocked or rendered by script): the fallback is tried.
+    research_min_page_chars: int = Field(default=400, ge=0, le=10000)
+    research_timeout_s: float = Field(default=20.0, ge=1, le=60)
+    # The same company is not researched again within this many hours (a bucket in the cache key).
+    research_cache_hours: int = Field(default=6, ge=1, le=168)
 
     max_upload_mb: int = Field(default=25, ge=1, le=100)
     # Scanned PDF pages (no text layer) are read with OCR, at most this many per document.

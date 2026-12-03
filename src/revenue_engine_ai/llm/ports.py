@@ -30,6 +30,9 @@ class AgentCall[T: BaseModel]:
     # Images the model looks at with the input, as data URLs (data:image/png;base64,...). Structured calls
     # only; a vision-capable model is needed.
     images: tuple[str, ...] = ()
+    # For this call only, in place of Settings.temperature. Reasoning models ignore it (they reject the
+    # setting), so a caller that needs a different answer also varies the prompt.
+    temperature: float | None = None
 
 
 @dataclass

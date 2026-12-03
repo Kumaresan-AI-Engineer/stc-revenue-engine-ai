@@ -9,6 +9,9 @@ os.environ.update(
         "RE_AI_CALLBACK_SECRET": "test-callback-secret-long-enough-1234",
         "RE_AI_FILE_URL_PREFIXES": '["http://storage.test/"]',
         "RE_AI_OCR_MAX_PAGES": "0",
+        # Research keys are never taken from the developer's own environment.
+        "RE_AI_TAVILY_API_KEY": "",
+        "RE_AI_FIRECRAWL_API_KEY": "",
     }
 )
 
@@ -22,6 +25,7 @@ from typing import Any
 import httpx
 import jwt
 import pytest
+from fastapi import FastAPI
 
 from revenue_engine_ai.core.config import get_settings
 from revenue_engine_ai.llm.providers import get_embedder, get_llm, get_probe_llm_builder
@@ -29,10 +33,12 @@ from revenue_engine_ai.main import create_app
 from revenue_engine_ai.services.jobs import JobDeps, JobRunner, get_job_runner
 from revenue_engine_ai.services.vectors import Vectorizer, vectorizer
 from revenue_engine_ai.store.postgres import library_index, result_cache
+from revenue_engine_ai.web.providers import get_web_research
 
 from tests.fakes import (
     FakeEmbedder,
     FakeLLM,
+    FakeWeb,
     InMemoryEmbeddingCache,
     InMemoryIndex,
     InMemoryJobStore,
@@ -85,6 +91,8 @@ class Env:
     workspace_id: uuid.UUID
     jobs: JobRunner
     outside: Outside
+    web: FakeWeb
+    app: FastAPI
 
     def auth(self, workspace_id: uuid.UUID | None = None, **claims: object) -> dict[str, str]:
         return {"Authorization": f"Bearer {token(workspace_id or self.workspace_id, **claims)}"}
@@ -100,6 +108,8 @@ async def env() -> AsyncIterator[Env]:
     app.dependency_overrides[get_embedder] = lambda: embedder
     app.dependency_overrides[library_index] = lambda: index
     app.dependency_overrides[result_cache] = lambda: results
+    web = FakeWeb()
+    app.dependency_overrides[get_web_research] = lambda: web
     app.dependency_overrides[vectorizer] = lambda: Vectorizer(embedder, embeddings)
     outside = Outside()
     http = httpx.AsyncClient(transport=httpx.MockTransport(outside.handle))
@@ -107,4 +117,4 @@ async def env() -> AsyncIterator[Env]:
     app.dependency_overrides[get_job_runner] = lambda: jobs
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://ai") as client:
-        yield Env(client, llm, embedder, index, results, uuid.uuid4(), jobs, outside)
+        yield Env(client, llm, embedder, index, results, uuid.uuid4(), jobs, outside, web, app)

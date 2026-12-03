@@ -42,7 +42,10 @@ relative to `src/revenue_engine_ai/`.
   stable (ties by id). Results are cached in `result_cache` keyed by everything that shaped them.
 - **Tenancy:** the workspace comes only from the service JWT (`core/security.py`, `aud` and `iss` checked); every
   store method takes it. A job's file is fetched only from `RE_AI_FILE_URL_PREFIXES`.
-  The drafting tools can only reach the selected entries.
+  The drafting tools can only reach the selected entries. Company research reads the web only through the hosted
+  search sources (`web/`: Tavily, Firecrawl as a fallback), never from this process: it may read only URLs its own
+  searches returned, `web/urls.py` refuses non-public addresses, its request holds the company name and website
+  only (nothing internal reaches a query), and it needs `TAVILY_API_KEY` (no answer from model memory without it).
 - **Hard rules:** no prices (amounts are redacted at indexing, pricing questions are skipped, amounts in output
   fail the check); estimates stay in the backend.
 - **OpenAI SDK is 3.x:** `responses.parse(text_format=...)`, `store=False` with encrypted reasoning carried

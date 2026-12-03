@@ -18,7 +18,7 @@ from pydantic import BaseModel, ValidationError
 from revenue_engine_ai.core.config import Settings
 from revenue_engine_ai.core.errors import UpstreamError
 from revenue_engine_ai.llm.failures import provider_failure
-from revenue_engine_ai.llm.openai_provider import run_tool
+from revenue_engine_ai.llm.openai_provider import reasons, run_tool
 from revenue_engine_ai.llm.ports import AgentCall, Completion, Tool, Usage
 
 log = logging.getLogger(__name__)
@@ -112,8 +112,11 @@ class ChatCompletionsLLM:
             "max_completion_tokens": self._settings.max_output_tokens,
             **kwargs,
         }
-        if self._settings.temperature is not None:
-            options["temperature"] = self._settings.temperature
+        temperature = self._settings.temperature
+        if call.temperature is not None and not reasons(self.model):
+            temperature = call.temperature
+        if temperature is not None:
+            options["temperature"] = temperature
         response = await self._request(call, options)
         if response.choices[0].finish_reason == LENGTH:
             # A correction would be cut off at the same point, so this fails at once.

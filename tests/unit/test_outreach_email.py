@@ -193,3 +193,59 @@ async def test_the_fallback_uses_the_shared_tag_when_there_is_no_outcome() -> No
     assert result.cited_references == [1]
     assert "customized" not in result.body.lower()
     assert "dashboards" not in result.body.lower()
+
+
+def _numbered_drafts(llm: FakeLLM) -> None:
+    """Each model call writes a different subject, so which draft is returned shows which call made it."""
+
+    def draft(call: object) -> dict[str, object]:
+        email = _email(30)
+        email["subject"] = f"Draft number {llm.count('outreach_email')}"
+        return email
+
+    llm.on("outreach_email", draft)
+    llm.on("review", approve_all)
+
+
+async def test_regenerate_skips_the_saved_draft_and_a_new_draft_replaces_it() -> None:
+    llm, cache, ctx = FakeLLM(), InMemoryResultCache(), _ctx()
+    _numbered_drafts(llm)
+    first = await outreach_email.draft_email(ctx, REQUEST, llm, cache, Settings())
+    assert first.subject == "An analytics idea for Baltic Cold Chain" or first.subject == "Draft number 1"
+    again = await outreach_email.draft_email(ctx, REQUEST, llm, cache, Settings())
+    assert again.meta.cached is True and again.subject == first.subject
+    assert llm.count("outreach_email") == 1
+
+    new = await outreach_email.draft_email(
+        ctx, REQUEST.model_copy(update={"regenerate": True}), llm, cache, Settings()
+    )
+    assert new.meta.cached is False and new.subject == "Draft number 2"
+    assert llm.count("outreach_email") == 2
+
+    # The flag is not part of the key: the next ordinary ask returns the regenerated draft.
+    after = await outreach_email.draft_email(ctx, REQUEST, llm, cache, Settings())
+    assert after.meta.cached is True and after.subject == "Draft number 2"
+    assert llm.count("outreach_email") == 2
+
+
+async def test_regenerate_twice_gives_a_new_draft_each_time() -> None:
+    llm, cache, ctx = FakeLLM(), InMemoryResultCache(), _ctx()
+    _numbered_drafts(llm)
+    regenerate = REQUEST.model_copy(update={"regenerate": True})
+    subjects = [
+        (await outreach_email.draft_email(ctx, regenerate, llm, cache, Settings())).subject for _ in range(3)
+    ]
+    assert subjects == ["Draft number 1", "Draft number 2", "Draft number 3"]
+
+
+async def test_the_flag_reaches_the_model_as_words_and_a_temperature_not_as_a_field() -> None:
+    llm, cache, ctx = FakeLLM(), InMemoryResultCache(), _ctx()
+    _numbered_drafts(llm)
+    await outreach_email.draft_email(ctx, REQUEST, llm, cache, Settings())
+    await outreach_email.draft_email(
+        ctx, REQUEST.model_copy(update={"regenerate": True}), llm, cache, Settings(regenerate_temperature=0.7)
+    )
+    ordinary, regenerated = llm.calls[0], [c for c in llm.calls if c.agent == "outreach_email"][1]
+    assert ordinary.temperature is None and regenerated.temperature == 0.7
+    assert '"regenerate"' not in regenerated.input and "regenerate" not in ordinary.input
+    assert "new version of an email" in regenerated.input and "new version" not in ordinary.input

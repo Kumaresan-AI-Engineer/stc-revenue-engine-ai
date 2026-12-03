@@ -31,7 +31,7 @@ def _input(call: AgentCall[Any]) -> str | list[dict[str, Any]]:
 _REASONING_MODELS = re.compile(r"^(o\d|gpt-5)")
 
 
-def _reasons(model: str) -> bool:
+def reasons(model: str) -> bool:
     """Whether the model takes a reasoning effort; OpenAI answers 400 to the setting on models like gpt-4o."""
     return _REASONING_MODELS.match(model) is not None
 
@@ -52,11 +52,14 @@ class OpenAILLM:
             # Same instructions → same cache bucket, so the long fixed prefix is billed at cache rates.
             "prompt_cache_key": f"revenue-engine-ai:{call.agent}",
         }
-        if call.effort and _reasons(self.model):
+        if call.effort and reasons(self.model):
             options["reasoning"] = {"effort": call.effort}
             options["include"] = ["reasoning.encrypted_content"]
-        if self._settings.temperature is not None:
-            options["temperature"] = self._settings.temperature
+        temperature = self._settings.temperature
+        if call.temperature is not None and not reasons(self.model):
+            temperature = call.temperature
+        if temperature is not None:
+            options["temperature"] = temperature
         return options
 
     async def _parse[T: BaseModel](self, call: AgentCall[T], **kwargs: Any) -> Any:

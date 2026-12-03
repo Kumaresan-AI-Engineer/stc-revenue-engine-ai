@@ -86,4 +86,15 @@ class EmbeddingCache(Protocol):
 class ResultCache(Protocol):
     async def get(self, workspace_id: uuid.UUID, key: str) -> dict[str, Any] | None: ...
 
-    async def put(self, workspace_id: uuid.UUID, key: str, kind: str, payload: dict[str, Any]) -> None: ...
+    async def put(
+        self,
+        workspace_id: uuid.UUID,
+        key: str,
+        kind: str,
+        payload: dict[str, Any],
+        *,
+        overwrite: bool = False,
+    ) -> None:
+        """Stores a result. The first one under a key is kept, unless `overwrite` replaces it (a new draft
+        that a person asked for takes the place of the saved one)."""
+        ...
