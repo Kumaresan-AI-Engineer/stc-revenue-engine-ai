@@ -765,12 +765,53 @@ class OutreachEmailDraftRequest(BaseModel):
     variant: Literal["A", "B", "C"]
     sender_name: str = Field("", max_length=200)
     references: list[OutreachReference] = Field(default_factory=list, max_length=5)
+    regenerate: bool = Field(
+        False,
+        description="A new draft of the same brief: the saved one is not returned; the new one replaces it.",
+    )
 
 
 class OutreachEmailDraftResponse(BaseModel):
     subject: str = Field(min_length=1, max_length=180)
     body: str = Field(min_length=1, max_length=5000, description="Plain text with {{cN}} source markers.")
     cited_references: list[Annotated[int, Field(ge=1, le=5)]] = Field(default_factory=list, max_length=5)
+    meta: Meta
+
+
+# ---- Outreach company research -----------------------------------------------------
+
+
+class ResearchFact(BaseModel):
+    value: str = Field(
+        min_length=1, max_length=300, description="What was found, or 'unknown' when no source says."
+    )
+    source_url: str | None = Field(
+        None, max_length=500, description="The page the fact came from; empty only when the value is unknown."
+    )
+
+
+class CompanyProfile(BaseModel):
+    """What the web says about a company. Every field names its source; what is not found is 'unknown'."""
+
+    company_name: ResearchFact
+    industry: ResearchFact
+    size: ResearchFact = Field(description="Staff count or range, as the source states it.")
+    location: ResearchFact = Field(description="Headquarters: city and country.")
+    priorities: list[ResearchFact] = Field(default_factory=list, max_length=6)
+    signals: list[ResearchFact] = Field(
+        default_factory=list, max_length=6, description="Recent public events: news, launches, hires."
+    )
+
+
+class CompanyResearchRequest(BaseModel):
+    """Only the company and its website: nothing about the person, the notes or our own history is sent, so
+    nothing internal can reach a search query."""
+
+    company: str = Field(min_length=1, max_length=200)
+    website: str = Field(min_length=1, max_length=300)
+
+
+class CompanyResearchResponse(CompanyProfile):
     meta: Meta
 
 

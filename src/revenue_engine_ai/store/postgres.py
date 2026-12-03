@@ -128,9 +128,22 @@ class PgResultCache:
         row = await self._s.get(ResultCacheRow, (workspace_id, key))
         return row.payload if row else None
 
-    async def put(self, workspace_id: uuid.UUID, key: str, kind: str, payload: dict[str, Any]) -> None:
+    async def put(
+        self,
+        workspace_id: uuid.UUID,
+        key: str,
+        kind: str,
+        payload: dict[str, Any],
+        *,
+        overwrite: bool = False,
+    ) -> None:
         stmt = insert(ResultCacheRow).values(workspace_id=workspace_id, key=key, kind=kind, payload=payload)
-        await self._s.execute(stmt.on_conflict_do_nothing(index_elements=["workspace_id", "key"]))
+        index = ["workspace_id", "key"]
+        if overwrite:
+            stmt = stmt.on_conflict_do_update(index_elements=index, set_={"kind": kind, "payload": payload})
+        else:
+            stmt = stmt.on_conflict_do_nothing(index_elements=index)
+        await self._s.execute(stmt)
 
 
 class PgStandaloneResultCache:
@@ -144,9 +157,17 @@ class PgStandaloneResultCache:
         async with self._sessions() as s:
             return await PgResultCache(s).get(workspace_id, key)
 
-    async def put(self, workspace_id: uuid.UUID, key: str, kind: str, payload: dict[str, Any]) -> None:
+    async def put(
+        self,
+        workspace_id: uuid.UUID,
+        key: str,
+        kind: str,
+        payload: dict[str, Any],
+        *,
+        overwrite: bool = False,
+    ) -> None:
         async with self._sessions() as s, s.begin():
-            await PgResultCache(s).put(workspace_id, key, kind, payload)
+            await PgResultCache(s).put(workspace_id, key, kind, payload, overwrite=overwrite)
 
 
 def pg_standalone_result_cache() -> PgStandaloneResultCache:

@@ -13,6 +13,8 @@ from revenue_engine_ai.api.schemas import (
     CheckAnswerResponse,
     ClientQueriesRequest,
     ClientQueriesResponse,
+    CompanyResearchRequest,
+    CompanyResearchResponse,
     DocumentMetaIn,
     DraftAnswersRequest,
     DraftAnswersResponse,
@@ -53,6 +55,7 @@ from revenue_engine_ai.services import (
     assumptions,
     case_studies,
     clarification,
+    company_research,
     drafting,
     estimate_assistant,
     final_check,
@@ -67,6 +70,8 @@ from revenue_engine_ai.services.jobs import JobRunner, get_job_runner
 from revenue_engine_ai.services.vectors import Vectorizer, vectorizer
 from revenue_engine_ai.store.ports import LibraryIndex, ResultCache
 from revenue_engine_ai.store.postgres import library_index, result_cache
+from revenue_engine_ai.web.ports import WebResearch
+from revenue_engine_ai.web.providers import get_web_research
 
 router = APIRouter(prefix="/v1")
 # A final proposal is one document, or a technical and a commercial one.
@@ -251,6 +256,21 @@ async def draft_outreach_email(
     """Outreach Email Writer + Review Agent: a plain-text subject and body grounded in the supplied
     context."""
     return await outreach_email.draft_email(ctx, body, llm, cache, settings)
+
+
+@router.post("/outreach/research", response_model=CompanyResearchResponse, tags=["outreach"])
+async def research_company(
+    body: CompanyResearchRequest,
+    ctx: ServiceContext = Depends(service_context),
+    llm: LLM = Depends(get_llm),
+    web: WebResearch = Depends(get_web_research),
+    cache: ResultCache = Depends(result_cache),
+    settings: Settings = Depends(get_settings),
+) -> CompanyResearchResponse:
+    """Company Research Agent: public facts about a company (industry, size, location, priorities, recent
+    signals), each with the page it came from and 'unknown' when the web does not say. Reads the web only
+    through the configured search provider; it never answers from the model's memory."""
+    return await company_research.research_company(ctx, body, llm, web, cache, settings)
 
 
 @router.post("/proposals/estimate-request", response_model=EstimateRequestResponse, tags=["proposals"])

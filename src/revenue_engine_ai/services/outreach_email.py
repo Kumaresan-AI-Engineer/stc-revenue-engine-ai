@@ -128,7 +128,9 @@ async def _write(
     usage: Usage,
     notes: list[str],
 ) -> tuple[agent.CheckedEmail | None, list[str]]:
-    done = await agent.ask(llm, req, notes, settings.drafting_effort)
+    # A new draft of the same brief reads differently: warmer sampling where the model accepts it.
+    temperature = settings.regenerate_temperature if req.regenerate else None
+    done = await agent.ask(llm, req, notes, settings.drafting_effort, temperature)
     usage.add(done.usage)
     return agent.check(done.value, req)
 
@@ -140,8 +142,9 @@ async def draft_email(
     cache: ResultCache,
     settings: Settings,
 ) -> OutreachEmailDraftResponse:
-    key = stable_hash("outreach_email", req.model_dump(), llm.model, VERSIONS)
-    if cached := await cache.get(ctx.workspace_id, key):
+    # The flag is not part of the key: a regenerated draft replaces the one saved for the same brief.
+    key = stable_hash("outreach_email", req.model_dump(exclude={"regenerate"}), llm.model, VERSIONS)
+    if not req.regenerate and (cached := await cache.get(ctx.workspace_id, key)):
         return OutreachEmailDraftResponse(
             **cached, meta=common.meta(llm.model, VERSIONS, Usage(), cached=True)
         )
@@ -176,5 +179,11 @@ async def draft_email(
         cited_references=cited_references,
         meta=common.meta(llm.model, VERSIONS, usage, cached=False),
     )
-    await cache.put(ctx.workspace_id, key, "outreach_email", response.model_dump(exclude={"meta"}))
+    await cache.put(
+        ctx.workspace_id,
+        key,
+        "outreach_email",
+        response.model_dump(exclude={"meta"}),
+        overwrite=req.regenerate,
+    )
     return response

@@ -173,3 +173,17 @@ async def test_images_go_with_the_text_in_one_user_message() -> None:
             ],
         }
     ]
+
+
+async def test_a_call_can_ask_for_its_own_temperature_on_a_model_that_takes_one() -> None:
+    llm, stub = _llm([_response([], Answer(text="a")), _response([], Answer(text="b"))], temperature=0.2)
+    llm.model = "gpt-4.1"
+    await llm.structured(AgentCall("drafting", "Be precise.", "Q?", Answer, None, temperature=0.9))
+    await llm.structured(AgentCall("drafting", "Be precise.", "Q?", Answer, None))
+    assert [r["temperature"] for r in stub.requests] == [0.9, 0.2]
+
+
+async def test_a_reasoning_model_is_never_sent_the_per_call_temperature() -> None:
+    llm, stub = _llm([_response([], Answer(text="a"))])  # gpt-5.5: rejects the setting
+    await llm.structured(AgentCall("drafting", "Be precise.", "Q?", Answer, "low", temperature=0.9))
+    assert "temperature" not in stub.requests[0]

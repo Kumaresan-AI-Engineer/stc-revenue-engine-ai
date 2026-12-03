@@ -98,6 +98,10 @@ async def test_caches_round_trip(session: AsyncSession) -> None:
         await results.put(ws, "k", "analyse", {"a": 2})
         assert await results.get(ws, "k") == {"a": 1}
         assert await results.get(uuid.uuid4(), "k") is None
+
+        # A result a person asked to have replaced (Regenerate) takes the saved one's place.
+        await results.put(ws, "k", "analyse", {"a": 3}, overwrite=True)
+        assert await results.get(ws, "k") == {"a": 3}
     finally:
         await session.rollback()
         await _cleanup(session, ws)

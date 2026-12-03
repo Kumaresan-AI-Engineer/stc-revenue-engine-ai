@@ -16,6 +16,7 @@ from revenue_engine_ai.documents.chunking import Passage
 from revenue_engine_ai.llm.ports import AgentCall, Completion, Tool, Usage
 from revenue_engine_ai.store.jobs import QUEUED, RUNNING, Job
 from revenue_engine_ai.store.ports import EntryFilter, EntryMeta, Hit, StoredPassage
+from revenue_engine_ai.web.ports import Page, SearchHit, SourceUnavailable
 
 Handler = Callable[[AgentCall[Any]], BaseModel | dict[str, Any]]
 ToolScript = Callable[[AgentCall[Any], dict[str, Tool]], Awaitable[dict[str, Any]]]
@@ -52,6 +53,27 @@ class FakeLLM:
         self.calls.append(call)
         data = await self.tool_scripts[call.agent](call, {t.name: t for t in tools})
         return Completion(call.output.model_validate(data), Usage(200, 40, 2, 1))
+
+
+class FakeWeb:
+    """The research sources: scripted search results and pages, and a record of what was asked."""
+
+    def __init__(self) -> None:
+        self.hits: list[SearchHit] = []
+        self.pages: dict[str, str] = {}
+        self.queries: list[str] = []
+        self.fetched: list[str] = []
+        self.search_error: SourceUnavailable | None = None
+
+    async def search(self, query: str) -> list[SearchHit]:
+        self.queries.append(query)
+        if self.search_error is not None:
+            raise self.search_error
+        return list(self.hits)
+
+    async def fetch(self, url: str) -> Page:
+        self.fetched.append(url)
+        return Page(url=url, text=self.pages.get(url, ""), provider="fake")
 
 
 def approve_all(call: AgentCall[Any]) -> dict[str, Any]:
@@ -179,8 +201,19 @@ class InMemoryResultCache:
     async def get(self, workspace_id: uuid.UUID, key: str) -> dict[str, Any] | None:
         return self.rows.get((workspace_id, key))
 
-    async def put(self, workspace_id: uuid.UUID, key: str, kind: str, payload: dict[str, Any]) -> None:
-        self.rows.setdefault((workspace_id, key), payload)
+    async def put(
+        self,
+        workspace_id: uuid.UUID,
+        key: str,
+        kind: str,
+        payload: dict[str, Any],
+        *,
+        overwrite: bool = False,
+    ) -> None:
+        if overwrite:
+            self.rows[(workspace_id, key)] = payload
+        else:
+            self.rows.setdefault((workspace_id, key), payload)
 
 
 class InMemoryJobStore:
