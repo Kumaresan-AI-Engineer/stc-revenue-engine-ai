@@ -68,7 +68,7 @@ async def test_an_answer_names_its_sources_and_how_and_is_cached(env: Env) -> No
     data = r.json()
     assert data["answer"] == "You won 7 bids and lost 5." and data["verified"] is True
     assert data["source_ids"] == ["F1"] and data["how"].startswith("Counted from the bid pipeline")
-    assert data["meta"]["prompt_versions"] == {"workspace_assistant": "workspace-assistant-v3"}
+    assert data["meta"]["prompt_versions"] == {"workspace_assistant": "workspace-assistant-v4"}
     sent = env.llm.calls[0].input
     assert "$120,000" not in sent and "[amount]" in sent  # amounts in passages never reach the prompt
     again = await env.client.post(ASK, json=_body(), headers=env.auth())

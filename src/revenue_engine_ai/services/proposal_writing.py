@@ -15,7 +15,10 @@ from revenue_engine_ai.services.common import meta
 from revenue_engine_ai.store.ports import ResultCache
 
 VERSIONS = {"section_writer": agent.PROMPT_VERSION}
-NOTHING_WRITTEN = "no usable paragraph was written for it; write it again without any money amounts."
+NOTHING_WRITTEN = (
+    "no usable paragraph was written for it; write it again for the client, with only the facts' figures and "
+    "no money amounts."
+)
 
 
 async def _write(
@@ -26,9 +29,11 @@ async def _write(
     settings: Settings,
     usage: Usage,
 ) -> tuple[dict[str, list[str]], list[str]]:
-    done = await agent.ask(llm, briefs, req.facts.model_dump(), notes, settings.section_writer_effort)
+    facts = req.facts.model_dump()
+    done = await agent.ask(llm, briefs, facts, notes, settings.section_writer_effort)
     usage.add(done.usage)
-    return agent.check(done.value, [b.key for b in briefs])
+    given = agent.facts_text(briefs, facts)
+    return agent.check(done.value, [b.key for b in briefs], given)
 
 
 async def write_sections(
@@ -43,7 +48,7 @@ async def write_sections(
     written, dropped = await _write(llm, briefs, req, [], settings, usage)
     missing = [b for b in briefs if not written.get(b.key)]
     if missing:
-        notes = [f"Section '{b.key}': {NOTHING_WRITTEN}" for b in missing]
+        notes = [f"Section '{b.key}': {NOTHING_WRITTEN}" for b in missing] + dropped
         retry, retry_dropped = await _write(llm, missing, req, notes, settings, usage)
         written |= {k: v for k, v in retry.items() if v}
         dropped += retry_dropped

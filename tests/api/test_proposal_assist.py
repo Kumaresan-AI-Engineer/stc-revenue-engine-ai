@@ -78,6 +78,11 @@ FACTS = {
     "modules": ["Tracking", "Driver app"],
     "timeline_weeks": 26,
     "team_size": 6,
+    "total_person_days": 277,
+    "effort_by_module": [
+        {"label": "Tracking", "person_days": 44},
+        {"label": "Driver app", "person_days": 60},
+    ],
     "assumptions": ["The client provides GPS devices."],
     "clarifications": [{"question": "How many users?", "answer": "About 50 dispatchers."}],
     "experience": [{"client": "Globex", "title": "Fleet portal", "year": 2024, "outcome": "won"}],
@@ -141,7 +146,7 @@ async def test_sections_are_written_as_plain_text_without_money_and_cached(env: 
     assert env.llm.count("section_writer") == 2
     assert "Section 'timeline'" in env.llm.calls[-1].input
     meta = data["meta"]
-    assert meta["prompt_versions"] == {"section_writer": "section-writer-v1"} and meta["cached"] is False
+    assert meta["prompt_versions"] == {"section_writer": "section-writer-v2"} and meta["cached"] is False
     assert meta["usage"]["calls"] == 2
 
     again = await env.client.post("/v1/proposals/write-sections", json=body, headers=env.auth())
@@ -154,7 +159,7 @@ async def test_long_paragraphs_are_cut_and_at_most_five_are_kept(env: Env) -> No
     env.llm.on(
         "section_writer",
         lambda call: {
-            "sections": [{"key": "summary", "paragraphs": [long] + [f"Point {n}." for n in range(6)]}]
+            "sections": [{"key": "summary", "paragraphs": [long] + [f"Point {n}." for n in "abcdef"]}]
         },
     )
     body = {"sections": SECTIONS[:1], "facts": {}}
@@ -162,6 +167,36 @@ async def test_long_paragraphs_are_cut_and_at_most_five_are_kept(env: Env) -> No
     paragraphs = data["sections"][0]["paragraphs"]
     assert len(paragraphs) == 5 and len(paragraphs[0]) <= 1200 and paragraphs[0].endswith(".")
     assert env.llm.count("section_writer") == 1
+
+
+async def test_figures_not_in_the_facts_and_notes_about_the_inputs_are_dropped_and_asked_again(
+    env: Env,
+) -> None:
+    first = {
+        "sections": [
+            {
+                "key": "summary",
+                "paragraphs": [
+                    "We need 277 person-days: 44 for tracking and 60 for the driver app, over 26 weeks.",
+                    "A team of four delivers 174 person-days in 17 weeks.",
+                    "As the facts record shows, the commercial entries remain marked for completion.",
+                ],
+            },
+            {"key": "timeline", "paragraphs": ["Go-live is in week 30."]},
+        ]
+    }
+    again = {"sections": [{"key": "timeline", "paragraphs": ["We deliver in 26 weeks."]}]}
+    env.llm.on("section_writer", lambda call: again if "problems" in call.input else first)
+    body = {"sections": [SECTIONS[0], SECTIONS[2]], "facts": FACTS}
+    data = (await env.client.post("/v1/proposals/write-sections", json=body, headers=env.auth())).json()
+    assert data["sections"][0]["paragraphs"] == [
+        "We need 277 person-days: 44 for tracking and 60 for the driver app, over 26 weeks."
+    ]
+    assert data["sections"][1]["paragraphs"] == ["We deliver in 26 weeks."]
+    dropped = " ".join(data["dropped"])
+    assert "(17, 174)" in dropped and "talks about the facts" in dropped and "(30)" in dropped
+    # The retry is told why the timeline paragraph was dropped.
+    assert "(30)" in env.llm.calls[-1].input
 
 
 async def test_a_provider_failure_is_a_502_problem(env: Env) -> None:

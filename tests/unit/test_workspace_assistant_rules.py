@@ -1,6 +1,7 @@
 """The Workspace Assistant's code checks: cited ids, traceable figures and the no-money rule (no LLM)."""
 
 from revenue_engine_ai.agents.workspace_assistant import (
+    INSTRUCTIONS,
     NO_MONEY_ANSWER,
     NOT_ANSWERED,
     AssistantOutput,
@@ -73,6 +74,16 @@ def test_a_chat_reply_needs_no_sources() -> None:
     reply = "Hi! I can tell you about your bids, proposals and case studies."
     answer, notes = check(_out(kind="chat", answer=reply, source_ids=[], how=""), CONTEXT)
     assert notes == [] and answer.kind == "chat" and answer.answer == reply and answer.source_ids == []
+
+
+def test_an_out_of_scope_question_is_declined_as_chat_and_kept_as_written() -> None:
+    reply = "I can only help with bids, proposals, case studies and the app. Try: how many bids did we win?"
+    answer, notes = check(_out(kind="chat", answered=False, answer=reply, source_ids=[], how=""), CONTEXT)
+    assert notes == [] and answer.kind == "chat" and not answer.answered and answer.answer == reply
+
+
+def test_the_prompt_limits_answers_to_the_apps_subject() -> None:
+    assert "only with what the app is for" in INSTRUCTIONS and "out of scope" in INSTRUCTIONS
 
 
 def test_a_general_answer_needs_no_sources_and_its_figures_are_not_traced() -> None:
