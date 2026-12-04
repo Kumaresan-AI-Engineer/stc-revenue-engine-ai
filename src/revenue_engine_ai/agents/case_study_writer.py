@@ -21,7 +21,7 @@ from revenue_engine_ai.core.config import ReasoningEffort
 from revenue_engine_ai.llm.ports import LLM, AgentCall, Completion
 from revenue_engine_ai.rules.text import mentions_money, normalize
 
-PROMPT_VERSION = "case-study-writer-v3"
+PROMPT_VERSION = "case-study-writer-v4"
 TITLE_MAX, SUMMARY_MAX = 200, 1500
 SHORT_MAX = {"industry": 200, "scope": 300, "engagement": 300}
 LONG_MAX = 3000  # about_client, solution_intro, why_us
@@ -30,6 +30,8 @@ MAX_ITEMS, MAX_METRICS, MAX_FEATURES, FEATURE_MAX = 6, 6, 24, 200
 METRIC_VALUE_MAX, METRIC_LABEL_MAX = 40, 80
 MAX_BULLETS, BULLET_MAX = 8, 300
 _PREVIEW = 60
+# A blank of the template's, copied instead of filled: "[Name of the project]", "[metric]", "[]".
+_BLANK = re.compile(r"\[[^\[\]]{0,200}\]")
 
 INSTRUCTIONS = f"""You write a case study for a software services company, from one of its past proposals.
 
@@ -59,6 +61,9 @@ Rules:
 - Follow each template section's guidance (tone, what to cover); write every section, even one whose facts are
   thin (then keep it short and general, never invented).
 - Use ONLY the facts and the passages. Never invent results, names, dates, numbers or quotes.
+- A section's guidance may hold a worked example (another client's case study) and blanks in square brackets
+  ("[Name of the project]"): they only show what to cover and how long. Never copy their wording, names or
+  numbers, and never write square brackets: fill a blank from the facts, or leave it out.
 - Plain text only: no HTML, no markdown, no bullets.
 - Never write prices, rates, fees, costs, budgets or any money amount, even when a passage contains one.
 
@@ -192,6 +197,11 @@ class _Checker:
         text = _clip(value, limit)
         if text and self.money(text):
             self.notes.append(f"{name}: '{text[:_PREVIEW]}' contains a money amount.")
+            return ""
+        if blank := _BLANK.search(text):
+            self.notes.append(
+                f"{name}: '{blank.group()}' is the template's blank; fill it from the facts or leave it out."
+            )
             return ""
         return text
 

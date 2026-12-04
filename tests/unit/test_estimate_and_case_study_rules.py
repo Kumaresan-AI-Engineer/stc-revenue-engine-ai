@@ -182,3 +182,21 @@ def test_every_template_section_is_written_in_its_order_as_plain_paragraphs_with
     assert draft.sections[0]["bullets"] == ["Live map"]  # plain, the item with money dropped
     assert draft.sections[1]["paragraphs"] == ["Trucks went dark between depots."]  # plain, money dropped
     assert any("money" in n for n in notes) and "section 'Results' (s3): write it." in notes
+
+
+def test_a_blank_copied_from_the_template_is_dropped_and_sent_back() -> None:
+    template = [TemplateSection("s1", "1. Executive summary", "[In 100-150 words, describe the client.]")]
+    story = _story(
+        title="[Name of the project]",
+        sections=[
+            {
+                "key": "s1",
+                "paragraphs": ["[In 100-150 words, describe the client.]", "Bluewater sees every truck."],
+                "bullets": ["[Objective] - success measured by [metric]."],
+            }
+        ],
+    )
+    draft, notes = case_study_writer.check(story, FACTS, PASSAGES, template)
+    assert draft.title == "" and draft.sections[0]["paragraphs"] == ["Bluewater sees every truck."]
+    assert draft.sections[0]["bullets"] == []
+    assert sum("the template's blank" in n for n in notes) == 3 and "title: write a title." in notes

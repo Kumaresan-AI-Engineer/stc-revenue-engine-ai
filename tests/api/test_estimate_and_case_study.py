@@ -261,7 +261,7 @@ async def test_a_case_study_is_written_from_the_indexed_proposal_without_money_o
     assert data["sections"] == [
         {"key": "challenge", "paragraphs": ["Bluewater could not see its trucks."], "bullets": []}
     ]
-    assert data["meta"]["prompt_versions"] == {"case_study_writer": "case-study-writer-v3"}
+    assert data["meta"]["prompt_versions"] == {"case_study_writer": "case-study-writer-v4"}
     again = await env.client.post(CASE_STUDY, json=body, headers=env.auth())
     assert again.json()["meta"]["cached"] is True and env.llm.count("case_study_writer") == 1
 
