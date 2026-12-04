@@ -284,3 +284,50 @@ def test_a_template_without_heading_styles_is_read_by_its_formatting() -> None:
     assert spec["branding"]["colors"]["primary"] == "#14264A"
     assert not any("No headings" in w for w in spec["warnings"])
     assert template_reader.heading_count(data) == 3
+
+
+def _worked_example_and_template() -> bytes:
+    """A case study template as testers upload it: a worked example, then the same headings with blanks."""
+    document = docx.Document()
+    document.sections[0].header.paragraphs[0].text = "SOFTWARE PROJECT CASE STUDY | TEMPLATE"
+    document.sections[0].footer.paragraphs[0].text = "Editable template — replace all bracketed text"
+    parts = (
+        ("PART 1 — WORKED EXAMPLE", "Six Wheels Logistics moved dispatch online.", "Fleet of 400 trucks."),
+        ("PART 2 — REUSABLE CASE STUDY TEMPLATE", "[In 100-150 words, describe the client.]", "[Challenge]"),
+    )
+    for part, summary, challenge in parts:
+        document.add_heading(part, level=1)
+        document.add_heading("1. Executive summary", level=2)
+        document.add_paragraph(summary)
+        document.add_heading("2. Business challenges", level=2)
+        document.add_paragraph(challenge)
+    out = io.BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+def test_a_worked_example_and_its_blank_template_are_read_as_sections_to_write_not_text_to_copy() -> None:
+    read = template_reader.read_template(_worked_example_and_template(), TemplateKind.CASE_STUDY)
+    # The part titles are not sections: the numbered headings are, once each, written for every case study.
+    assert [(s["title"], s["kind"]) for s in read["sections"]] == [
+        ("1. Executive summary", "generated"),
+        ("2. Business challenges", "generated"),
+    ]
+    guidance = read["sections"][0]["guidance"]
+    assert "Six Wheels Logistics" in guidance and "[In 100-150 words, describe the client.]" in guidance
+    # A header or footer about the template itself is not printed on every case study.
+    assert (read["header"]["text"], read["footer"]["text"]) == ("", "")
+
+
+def test_a_section_of_its_own_with_blanks_is_written_not_copied() -> None:
+    document = docx.Document()
+    for title, text in (("About us", "Founded in 1998."), ("Project facts", "Duration: [Start-end]")):
+        document.add_heading(title, level=1)
+        document.add_paragraph(text)
+    out = io.BytesIO()
+    document.save(out)
+    sections = template_reader.read_template(out.getvalue(), TemplateKind.CASE_STUDY)["sections"]
+    assert [(s["title"], s["kind"]) for s in sections] == [
+        ("About us", "boilerplate"),
+        ("Project facts", "generated"),
+    ]

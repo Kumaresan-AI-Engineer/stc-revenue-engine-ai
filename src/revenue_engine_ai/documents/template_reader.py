@@ -177,6 +177,10 @@ _COVER_LABELS: tuple[tuple[str, str], ...] = (
     ("ref", "reference"),
 )
 _HEADING = re.compile(r"^heading (\d)$")
+# A blank to fill in: "[Name of the project]", "[Start-end]", "[]".
+_BLANK = re.compile(r"\[[^\[\]]{0,200}\]")
+# A header or footer that tells the editor what to do with the template, not text for every document.
+_INSTRUCTION = re.compile(r"\btemplates?\b|\breplace\b.*\btext\b", re.IGNORECASE)
 _NUMBERING = re.compile(r"^\s*(?:\d+(?:\.\d+)*\.?|[ivxlc]+\.)\s+", re.IGNORECASE)
 _NOT_WORD = re.compile(r"[^a-z0-9]+")
 _ALIGN = {WD_ALIGN_PARAGRAPH.CENTER: "center", WD_ALIGN_PARAGRAPH.RIGHT: "right"}
@@ -235,7 +239,7 @@ def heading_count(data: bytes) -> int:
         paragraphs = list(docx.Document(io.BytesIO(data)).paragraphs)
     except Exception as exc:  # the same as read_template: a file that cannot be parsed cannot be read
         raise UnreadableDocument from exc
-    return len(_split(paragraphs)[1])
+    return len(_split(paragraphs, TemplateKind.PROPOSAL)[1])
 
 
 def embedded_images(data: bytes, limit: int) -> list[tuple[str, bytes]]:
@@ -259,12 +263,12 @@ def embedded_images(data: bytes, limit: int) -> list[tuple[str, bytes]]:
 
 def _extract(document: Document, kind: TemplateKind) -> dict[str, Any]:
     paragraphs = list(document.paragraphs)
-    cover_part, headings = _split(paragraphs)
+    cover_part, headings = _split(paragraphs, kind)
     warnings = [REVIEW_WARNING]
     reader = READERS[kind]
-    sections = reader.sections(headings)
+    sections = reader.sections(_merged(headings))
     if sections:
-        recognised = sum(1 for s in sections if reader.recognised(s))
+        recognised = sum(1 for s in sections if reader.names(s["title"]))
         confidence = round(min(0.9, 0.4 + 0.5 * recognised / len(sections)), 2)
     else:
         warnings.append(reader.fallback_warning)
@@ -303,15 +307,21 @@ def _heading_level(paragraph: Paragraph) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _section_level(paragraphs: list[Paragraph]) -> int | None:
-    """The top heading level the document uses: its headings at that level are the sections."""
-    levels = [lvl for p in paragraphs if (lvl := _heading_level(p)) is not None and p.text.strip()]
-    return min(levels, default=None)
+def _section_level(paragraphs: list[Paragraph], kind: TemplateKind) -> int | None:
+    """The heading level whose headings are the sections: the top one the document uses, unless none of its
+    headings names a section of the kind and a lower one's do ("Part 2 — Template" over "1. Executive
+    summary")."""
+    levels = [
+        (lvl, p.text.strip()) for p in paragraphs if (lvl := _heading_level(p)) is not None and p.text.strip()
+    ]
+    naming = {lvl for lvl, text in levels if READERS[kind].names(text)}
+    used = sorted({lvl for lvl, _ in levels})
+    return next((lvl for lvl in used if lvl in naming), used[0] if used else None)
 
 
-def _split(paragraphs: list[Paragraph]) -> tuple[list[Paragraph], list[_Heading]]:
+def _split(paragraphs: list[Paragraph], kind: TemplateKind) -> tuple[list[Paragraph], list[_Heading]]:
     """The paragraphs before the first section (the cover) and each section's heading with its text."""
-    level = _section_level(paragraphs)
+    level = _section_level(paragraphs, kind)
     if level is not None:
         blocks = [_Part(p, p.text.strip(), _heading_level(p) == level) for p in paragraphs]
     else:
@@ -436,6 +446,27 @@ def section_key(title: str) -> SectionKey:
     return next((_SECTION_PHRASES[p] for p in _PHRASES if f" {p} " in words), SectionKey.CUSTOM)
 
 
+def has_blanks(lines: Iterable[str]) -> bool:
+    """The text has blanks to fill in, so it is guidance on what to write, never text to copy."""
+    return any(_BLANK.search(line) for line in lines)
+
+
+def running_text(text: str) -> str:
+    """A header or footer's text for every document; none when it is about the template itself
+    ("Editable template — replace the bracketed text") or has blanks to fill in."""
+    return "" if _INSTRUCTION.search(text) or _BLANK.search(text) else text
+
+
+def _merged(headings: list[_Heading]) -> list[_Heading]:
+    """One heading per title (its words, numbering aside), where it first appears, with the text under each: a
+    worked example and the blank template after it are one section."""
+    by_title: dict[str, _Heading] = {}
+    for heading in headings:
+        first = by_title.setdefault(_words(heading.title), _Heading(heading.title, colour=heading.colour))
+        first.body.extend(heading.body)
+    return list(by_title.values())
+
+
 def _sections(headings: list[_Heading]) -> list[dict[str, Any]]:
     taken: set[SectionKey] = set()
     out = []
@@ -446,7 +477,7 @@ def _sections(headings: list[_Heading]) -> list[dict[str, Any]]:
         taken.add(key)
         body = "\n".join(heading.body)
         section: dict[str, Any] = {"key": key.value, "title": heading.title[:200], "order": order}
-        if key == SectionKey.CUSTOM and body:
+        if key == SectionKey.CUSTOM and body and not has_blanks(heading.body):
             # A section of its own with text already written: the same in every proposal.
             section |= {"kind": "boilerplate", "fixed_text": paragraphs_html(heading.body), "guidance": ""}
         else:
@@ -465,7 +496,7 @@ def _case_study_sections(headings: list[_Heading]) -> list[dict[str, Any]]:
             "title": heading.title[:200],
             "order": order,
         }
-        if heading.body and not _names_case_study_part(heading.title):
+        if heading.body and not _names_case_study_part(heading.title) and not has_blanks(heading.body):
             section |= {"kind": "boilerplate", "fixed_text": paragraphs_html(heading.body), "guidance": ""}
         else:
             section |= {"kind": "generated", "guidance": "\n".join(heading.body)[:_GUIDANCE_MAX]}
@@ -479,11 +510,11 @@ def _names_case_study_part(title: str) -> bool:
 
 @dataclass(frozen=True)
 class _Reader:
-    """How one kind of template is read: its sections, which of them count as recognised (for the
-    confidence), and the sections that stand in when the document has no headings."""
+    """How one kind of template is read: its sections, the headings that name one of its sections (for the
+    confidence, and the heading level), and the sections that stand in when it has no headings."""
 
     sections: Callable[[list[_Heading]], list[dict[str, Any]]]
-    recognised: Callable[[dict[str, Any]], bool]
+    names: Callable[[str], bool]  # a heading's title names a section of the kind
     standard: tuple[tuple[SectionKey, str], ...]
     fallback_warning: str
 
@@ -491,13 +522,13 @@ class _Reader:
 READERS: dict[TemplateKind, _Reader] = {
     TemplateKind.PROPOSAL: _Reader(
         sections=_sections,
-        recognised=lambda section: section["key"] != SectionKey.CUSTOM,
+        names=lambda title: section_key(title) != SectionKey.CUSTOM,
         standard=STANDARD_SECTIONS,
         fallback_warning="No headings were found, so the standard proposal sections are listed.",
     ),
     TemplateKind.CASE_STUDY: _Reader(
         sections=_case_study_sections,
-        recognised=lambda section: _names_case_study_part(section["title"]),
+        names=_names_case_study_part,
         standard=tuple((SectionKey.CUSTOM, title) for title in CASE_STUDY_SECTIONS),
         fallback_warning="No headings were found, so the standard case study sections are listed.",
     ),
@@ -615,7 +646,10 @@ def _header_footer(part: _Header | _Footer) -> dict[str, Any]:
         *element.xpath(".//w:fldSimple/@w:instr"),
         *(t.text or "" for t in element.xpath(".//w:instrText")),
     ]
-    return {"text": text[:_LINE_MAX], "page_numbers": any("PAGE" in f.upper().split() for f in fields)}
+    return {
+        "text": running_text(text)[:_LINE_MAX],
+        "page_numbers": any("PAGE" in f.upper().split() for f in fields),
+    }
 
 
 def _cover_field(paragraph: Paragraph) -> dict[str, str] | None:

@@ -15,7 +15,7 @@ from revenue_engine_ai.documents.parsing import Page, render_pages
 from revenue_engine_ai.llm.ports import LLM, AgentCall, Completion
 from revenue_engine_ai.rules.text import contains_quote, dedupe_key
 
-PROMPT_VERSION = "extraction-v3"
+PROMPT_VERSION = "extraction-v4"
 
 INSTRUCTIONS = """You read part of a Request for Proposal (RFP) and fill in a form for our bid team.
 
@@ -32,12 +32,22 @@ Rules:
   everything the RFP asks for: every service, policy, programme or deliverable it names, not only the
   first one. Keep the RFP's hard figures in the label: quantities, specifications, service levels,
   recovery targets, durations and places (e.g. "Two RHEL servers, 16 vCPU and 128 GB each", "At least 10
-  sessions in 10 cities for 500 participants", "Group Mediclaim, 10 lakh family floater").
-- questions: questions or response items the RFP asks the bidder to answer, in the RFP's own words.
-- required_documents: documents or certificates the bidder must attach.
-- unclear_points: what a bid team cannot estimate without asking the client (missing volumes,
-  vague scope, conflicting dates or figures). Never list what the document states. Write `question` as a
-  short, polite question to the client.
+  sessions in 10 cities for 500 participants", "Group Mediclaim, 10 lakh family floater"). Storage,
+  bandwidth, backup and log volumes count too. Copy figures exactly, but write a product's correct name
+  where the RFP misspells it and spells it correctly elsewhere.
+- questions: questions or response items the RFP asks the bidder to answer, in the RFP's own words. Never
+  one the RFP already answers itself.
+- required_documents: everything the bid is rejected without: each annexure or form to fill in (cover
+  letter, conformity certificate, price schedule), the earnest money deposit (EMD) or bid security with
+  its amount and form, performance or security deposits and bank guarantees, and the proof of each
+  eligibility criterion (past supply, authorisations, licences, turnover). Give the annexure number if any.
+- unclear_points: what a bid team cannot price or commit to without asking the client. Look for figures
+  or terms that conflict between sections (a recovery point target a daily backup cannot meet, a site or
+  location given differently in two places, taxes included in one place and excluded in another), places
+  named but never specified (a DR site), bases left undefined (a deposit as a share of a value a
+  pay-as-you-go contract does not fix), missing volumes or growth, and a submission deadline that has
+  passed. Never list what the document states. Write `question` as a short, polite question to the client
+  that names both statements when two conflict.
 - facts: only facts the document states: client, due_date (the bid submission deadline, YYYY-MM-DD),
   start_date, budget.
 - summary: two or three plain sentences on what the client wants.
